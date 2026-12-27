@@ -1,16 +1,17 @@
-
 #!/data/data/com.termux/files/usr/bin/bash
 
 # yt-dlp + curl_cffi impersonation
 # Native Termux / Android ARM64
+# Version: 1.1.0
 # Install or update: bash build-ytdlp-termux.sh
 # Test:             bash build-ytdlp-termux.sh test
 
 set -Eeuo pipefail
 
+VERSION="1.1.0"
 APP="$HOME/.local/opt/yt-dlp-termux"
 VENV="$APP/venv"
-BIN="$PREFIX/bin"
+BIN="${PREFIX:-}/bin"
 
 log()  { printf '\n\033[1;32m[+] %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31m[ERROR] %s\033[0m\n' "$*" >&2; exit 1; }
@@ -26,6 +27,11 @@ check_platform() {
             fail "Unexpected Termux PREFIX: $PREFIX"
             ;;
     esac
+}
+
+check_node() {
+    command -v node >/dev/null 2>&1 || return 1
+    node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'
 }
 
 install_packages() {
@@ -46,6 +52,13 @@ install_packages() {
         openssl \
         ffmpeg \
         binutils
+
+    if ! check_node; then
+        log "Installing Node.js for yt-dlp JavaScript challenges"
+        pkg install -y nodejs
+    fi
+
+    check_node || fail "Node.js 22 or newer is required."
 }
 
 create_environment() {
@@ -53,26 +66,37 @@ create_environment() {
 
     mkdir -p "$APP"
 
-    if [ ! -x "$VENV/bin/python" ]; then
-        python -m venv "$VENV"
+    # Termux upgrades can change the Python minor version, leaving the
+    # venv's old site-packages unusable even if its Python symlink still works.
+    local system_minor venv_minor
+    system_minor="$("$PREFIX/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+    venv_minor=""
+    if [ -f "$VENV/pyvenv.cfg" ]; then
+        venv_minor="$(awk '$1 == "version" && $2 == "=" {split($3, v, "."); print v[1] "." v[2]; exit}' "$VENV/pyvenv.cfg")"
     fi
 
-    source "$VENV/bin/activate"
+    if [ ! -d "$VENV" ]; then
+        "$PREFIX/bin/python" -m venv "$VENV"
+    elif [ "$system_minor" != "$venv_minor" ] || \
+         ! "$VENV/bin/python" -m pip --version >/dev/null 2>&1; then
+        log "Recreating the application venv for Python $system_minor"
+        "$PREFIX/bin/python" -m venv --clear "$VENV"
+    fi
 
     log "Updating Python build tools"
 
-    python -m pip install --upgrade pip setuptools wheel
+    "$VENV/bin/python" -m pip install --upgrade pip setuptools wheel
 }
 
 install_python_packages() {
     log "Installing curl_cffi"
 
-    python -m pip install --upgrade \
+    "$VENV/bin/python" -m pip install --upgrade \
     "curl-cffi>=0.15.0b3,<0.18"
 
     log "Installing yt-dlp"
 
-    python -m pip install --upgrade \
+    "$VENV/bin/python" -m pip install --upgrade \
         "yt-dlp[default]"
 }
 
@@ -81,21 +105,21 @@ create_launcher() {
 
     cat > "$BIN/yt-dlp" <<EOF
 #!/data/data/com.termux/files/usr/bin/sh
-exec "$VENV/bin/python" -m yt_dlp "\$@"
+exec "$VENV/bin/python" -m yt_dlp --js-runtimes node "\$@"
 EOF
 
     chmod 755 "$BIN/yt-dlp"
 
     cat > "$BIN/yt-dlp-termux-test" <<EOF
 #!/data/data/com.termux/files/usr/bin/sh
-exec "$VENV/bin/python" "$APP/test.py" "\$@"
+exec "$PREFIX/bin/bash" "$APP/build-ytdlp-termux.sh" test "\$@"
 EOF
 
     chmod 755 "$BIN/yt-dlp-termux-test"
 
     cat > "$BIN/yt-dlp-termux-update" <<EOF
 #!/data/data/com.termux/files/usr/bin/sh
-exec "$APP/build-ytdlp-termux.sh" install
+exec "$PREFIX/bin/bash" "$APP/build-ytdlp-termux.sh" update
 EOF
 
     chmod 755 "$BIN/yt-dlp-termux-update"
@@ -166,6 +190,10 @@ PYTHON
 }
 
 run_tests() {
+    log "Checking Node.js runtime"
+    check_node || fail "Node.js 22 or newer is required."
+    node --version
+
     log "Checking Python dependencies"
 
     "$VENV/bin/python" -m pip check
@@ -176,6 +204,7 @@ run_tests() {
 
     log "Checking yt-dlp impersonation integration"
 
+    "$VENV/bin/python" -c 'import yt_dlp.networking._curlcffi; print("[OK] yt-dlp curl_cffi backend imported")'
     "$BIN/yt-dlp" --version
     "$BIN/yt-dlp" --list-impersonate-targets
 
@@ -183,6 +212,13 @@ run_tests() {
 }
 
 main() {
+    case "${1:-install}" in
+        --version|-V)
+            printf '%s\n' "$VERSION"
+            return
+            ;;
+    esac
+
     check_platform
 
     case "${1:-install}" in
@@ -196,18 +232,18 @@ main() {
             ;;
         test)
             [ -x "$VENV/bin/python" ] || fail "Install first."
-            create_launcher
+            [ -f "$APP/test.py" ] || fail "Install first."
             run_tests
             ;;
         *)
-            echo "Usage: $0 [install|update|test]"
+            echo "Usage: $0 [install|update|test|--version]"
             exit 1
             ;;
     esac
 
     echo
     echo "=========================================="
-    echo " yt-dlp Termux installation completed"
+    echo " yt-dlp Termux v$VERSION checks completed"
     echo "=========================================="
     echo
     echo "Commands:"
