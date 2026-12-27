@@ -51,7 +51,7 @@ Following a Python minor-version upgrade, the installer rebuilds its application
 
 ## Compatibility
 
-The original v1.0 script was tested on a OnePlus Nord 5. Version 1.1.0 has passed local shell syntax and simulated venv tests but still needs an on-device Termux test. Reports from other devices are welcome.
+The script was tested on a OnePlus Nord 5. Reports from other devices are welcome.
 
 ## Version
 
