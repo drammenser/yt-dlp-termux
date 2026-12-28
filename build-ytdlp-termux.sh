@@ -179,7 +179,7 @@ for profile in ("chrome", "safari"):
         print("[OK] HTTP status:", response.status_code)
         print("[OK] Profile:", profile)
         print("[OK] TLS JA3:", tls.get("ja3_hash", "reported by server"))
-        print("[OK] TLS version:", tls.get("tls_version", "not reported"))
+        print("[OK] TLS version:", tls.get("tls_version_negotiated", "not reported"))
 
     except Exception as e:
         print("[FAIL]", profile, repr(e))
