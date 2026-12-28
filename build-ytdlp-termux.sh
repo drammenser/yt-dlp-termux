@@ -89,15 +89,16 @@ create_environment() {
 }
 
 install_python_packages() {
-    log "Installing curl_cffi"
+    # Older installer versions could leave a curl_cffi pre-release behind.
+    if "$VENV/bin/python" -m pip show curl_cffi 2>/dev/null |
+        grep -Eq '^Version: .*(a|b|rc)[0-9]+$'; then
+        "$VENV/bin/python" -m pip uninstall -y curl_cffi
+    fi
+
+    log "Installing yt-dlp and curl_cffi"
 
     "$VENV/bin/python" -m pip install --upgrade \
-    "curl-cffi>=0.15.0b3,<0.18"
-
-    log "Installing yt-dlp"
-
-    "$VENV/bin/python" -m pip install --upgrade \
-        "yt-dlp[default]"
+        "yt-dlp[default,curl-cffi]"
 }
 
 create_launcher() {
